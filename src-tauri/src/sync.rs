@@ -44,6 +44,9 @@ async fn fetch(state: &AppState) -> Result<Snapshot> {
             app.version = entry.version.clone();
             app.icon_url = entry.icon_url.clone();
         }
+        if !app.icon.is_empty() {
+            app.icon_url = state.pb.file_url("pulse_apps", &app.id, &app.icon);
+        }
     }
     for post in &mut posts {
         post.html = markdown::to_html(&post.body);

@@ -20,6 +20,9 @@ npm run tauri build    # installeur Windows
 4. Dans la collection `pulse_editors`, crée ton compte éditeur.
 5. Dans Nexora Pulse, ouvre **Réglages > Administration**, connecte-toi, puis va dans **Studio > États > Importer depuis le Store**.
 
+L'icône d'une application se choisit dans **Studio > États > Modifier**. Elle remplace l'icône du Store.
+Sur un serveur installé avant cet ajout, refais les étapes 2 et 3 pour créer le champ `icon`.
+
 Utilise un compte `pulse_editors` dans l'application, jamais un compte superuser.
 Tant que le serveur est en HTTP, le mot de passe circule sans chiffrement : choisis-en un que tu n'utilises nulle part ailleurs.
 Pour passer en HTTPS, change les adresses dans `src-tauri/src/config.rs` et dans la CSP de `src-tauri/tauri.conf.json`.

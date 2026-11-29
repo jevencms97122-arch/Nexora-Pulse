@@ -22,6 +22,7 @@ const app = (id: string, name: string, tagline: string, accent: string, version:
   check_latency: 0,
   checked_at: "",
   version,
+  icon: "",
   icon_url: "",
 });
 
@@ -188,7 +189,10 @@ export function demoCall(command: string, args: Record<string, any> = {}): unkno
     }
     case "save_app": {
       const existing = snapshot.apps.find((a) => a.id === input.id);
-      const next: PulseApp = { ...(existing ?? app(uid(), "", "", "#0a84ff", "", "unknown", 100)), ...input, id: input.id || uid() };
+      const { remove_icon, ...fields } = input;
+      const next: PulseApp = { ...(existing ?? app(uid(), "", "", "#0a84ff", "", "unknown", 100)), ...fields, id: input.id || uid() };
+      if (remove_icon) Object.assign(next, { icon: "", icon_url: "" });
+      if (args.icon) Object.assign(next, { icon: args.icon.name, icon_url: `data:${args.icon.mime};base64,${args.icon.data}` });
       snapshot = { ...snapshot, apps: existing ? snapshot.apps.map((a) => (a.id === next.id ? next : a)) : [...snapshot.apps, next] };
       return snapshot;
     }

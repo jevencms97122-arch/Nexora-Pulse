@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, State};
 
 const MAX_COVER_BYTES: usize = 5 * 1024 * 1024;
+const MAX_ICON_BYTES: usize = 2 * 1024 * 1024;
 const ACCENTS: [&str; 8] = [
     "#0a84ff", "#5e5ce6", "#30b0c7", "#34c759", "#ff9f0a", "#ff375f", "#bf5af2", "#64d2ff",
 ];
@@ -90,18 +91,33 @@ pub struct PostInput {
 }
 
 #[derive(Deserialize)]
-pub struct CoverInput {
+pub struct ImageInput {
     name: String,
     data: String,
 }
 
-fn cover_mime(name: &str) -> Result<&'static str> {
+/// A picked image, checked and ready to upload: file name, MIME type, bytes.
+type Upload = (String, &'static str, Vec<u8>);
+
+fn image_mime(name: &str) -> Option<&'static str> {
     match name.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
-        "png" => Ok("image/png"),
-        "jpg" | "jpeg" => Ok("image/jpeg"),
-        "webp" => Ok("image/webp"),
-        _ => Err(Error::msg("La couverture doit être en PNG, JPEG ou WebP.")),
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        _ => None,
     }
+}
+
+fn decode_image(image: ImageInput, label: &str, max_bytes: usize) -> Result<Upload> {
+    let mime = image_mime(&image.name)
+        .ok_or_else(|| Error::msg(format!("{label} : utilise une image PNG, JPEG ou WebP.")))?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(image.data.as_bytes())
+        .map_err(|_| Error::msg(format!("{label} : image illisible.")))?;
+    if bytes.len() > max_bytes {
+        return Err(Error::msg(format!("{label} : l'image dépasse {} Mo.", max_bytes / 1024 / 1024)));
+    }
+    Ok((image.name, mime, bytes))
 }
 
 #[tauri::command]
@@ -109,24 +125,14 @@ pub async fn save_post(
     app: AppHandle,
     state: State<'_, AppState>,
     input: PostInput,
-    cover: Option<CoverInput>,
+    cover: Option<ImageInput>,
 ) -> Result<Snapshot> {
     let title = required(&input.title, "Titre")?;
     one_of(&POST_KINDS, &input.kind, "Type")?;
     one_of(&PUBLISH_STATES, &input.state, "État")?;
-    let upload = match cover {
-        Some(cover) => {
-            let mime = cover_mime(&cover.name)?;
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(cover.data.as_bytes())
-                .map_err(|_| Error::msg("Image de couverture illisible."))?;
-            if bytes.len() > MAX_COVER_BYTES {
-                return Err(Error::msg("La couverture dépasse 5 Mo."));
-            }
-            Some((cover.name, mime, bytes))
-        }
-        None => None,
-    };
+    let upload = cover
+        .map(|cover| decode_image(cover, "Couverture", MAX_COVER_BYTES))
+        .transpose()?;
     let token = fresh_token(&state).await?;
     let mut body = json!({
         "title": title,
@@ -200,10 +206,16 @@ pub struct AppInput {
     visible: bool,
     check_kind: String,
     check_target: String,
+    remove_icon: bool,
 }
 
 #[tauri::command]
-pub async fn save_app(app: AppHandle, state: State<'_, AppState>, input: AppInput) -> Result<Snapshot> {
+pub async fn save_app(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: AppInput,
+    icon: Option<ImageInput>,
+) -> Result<Snapshot> {
     let name = required(&input.name, "Nom")?;
     one_of(&STATUSES, &input.status, "État")?;
     let accent = input.accent.trim();
@@ -222,6 +234,9 @@ pub async fn save_app(app: AppHandle, state: State<'_, AppState>, input: AppInpu
             _ => "Adresse à surveiller : utilise le format hôte:port, par exemple 92.49.99.59:25565.",
         }));
     }
+    let upload = icon
+        .map(|icon| decode_image(icon, "Icône", MAX_ICON_BYTES))
+        .transpose()?;
     let token = fresh_token(&state).await?;
     let mut body = json!({
         "check_kind": check_kind,
@@ -238,7 +253,23 @@ pub async fn save_app(app: AppHandle, state: State<'_, AppState>, input: AppInpu
     if input.id.as_deref().unwrap_or("").is_empty() {
         body["slug"] = json!(slugify(&name));
     }
-    upsert(&state, "pulse_apps", input.id.as_deref(), &body, &token).await?;
+    if input.remove_icon {
+        body["icon"] = Value::Null;
+    }
+    let id = upsert(&state, "pulse_apps", input.id.as_deref(), &body, &token).await?;
+    if let Some((file_name, mime, bytes)) = upload {
+        let sent = state.pb.upload("pulse_apps", &id, "icon", file_name, mime, bytes, &token).await;
+        // A server without the `icon` field accepts the upload and silently drops it.
+        let problem = match sent {
+            Ok(record) if record["icon"].as_str().is_some_and(|f| !f.is_empty()) => None,
+            Ok(_) => Some("le serveur n'a pas encore le champ « icon » (réimporte pocketbase/pulse_collections.json).".to_string()),
+            Err(error) => Some(error.to_string()),
+        };
+        if let Some(problem) = problem {
+            sync::refresh(&app).await;
+            return Err(Error::msg(format!("Application enregistrée, mais pas son icône : {problem}")));
+        }
+    }
     Ok(sync::refresh(&app).await)
 }
 
@@ -392,7 +423,7 @@ pub fn render_markdown(text: String) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{cover_mime, slugify, valid_check_target};
+    use super::{image_mime, slugify, valid_check_target};
 
     #[test]
     fn slugs_are_clean() {
@@ -410,8 +441,8 @@ mod tests {
     }
 
     #[test]
-    fn only_images_are_accepted_as_covers() {
-        assert_eq!(cover_mime("a.JPG").unwrap(), "image/jpeg");
-        assert!(cover_mime("a.svg").is_err());
+    fn only_images_are_accepted() {
+        assert_eq!(image_mime("a.JPG"), Some("image/jpeg"));
+        assert_eq!(image_mime("a.svg"), None);
     }
 }

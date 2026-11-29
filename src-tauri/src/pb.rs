@@ -137,7 +137,7 @@ impl Pb {
         mime: &str,
         bytes: Vec<u8>,
         token: &str,
-    ) -> Result<()> {
+    ) -> Result<Value> {
         let part = multipart::Part::bytes(bytes)
             .file_name(file_name)
             .mime_str(mime)
@@ -148,11 +148,7 @@ impl Pb {
             .send()
             .await
             .map_err(|_| Error::Offline)?;
-        if resp.status().is_success() {
-            Ok(())
-        } else {
-            Err(read_error(resp).await)
-        }
+        read_json(resp).await
     }
 
     pub async fn login(&self, email: &str, password: &str) -> Result<(String, Editor)> {

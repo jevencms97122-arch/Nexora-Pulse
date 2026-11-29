@@ -2,11 +2,12 @@ import { useState } from "react";
 import type { PulseApp } from "../lib/types";
 
 export function AppIcon({ app, size = 44 }: { app?: PulseApp; size?: number }) {
-  const [failed, setFailed] = useState(false);
+  // Remembers which address failed, so a newly chosen icon gets its own chance.
+  const [failed, setFailed] = useState("");
   const radius = Math.round(size * 0.27);
   const short = (app?.name ?? "Nexora").replace(/^Nexora\s*/i, "") || "Nexora";
 
-  if (app?.icon_url && !failed) {
+  if (app?.icon_url && failed !== app.icon_url) {
     return (
       <img
         src={app.icon_url}
@@ -14,7 +15,7 @@ export function AppIcon({ app, size = 44 }: { app?: PulseApp; size?: number }) {
         width={size}
         height={size}
         loading="lazy"
-        onError={() => setFailed(true)}
+        onError={() => setFailed(app.icon_url)}
         className="squircle shrink-0 object-cover"
         style={{ width: size, height: size, borderRadius: radius }}
       />

@@ -6,7 +6,7 @@ import { AppStatusLabel, RichText } from "../components/Content";
 import { Badge, Button, Empty, Field, IconButton, PageHeader, Segmented, Sheet, Switch } from "../components/ui";
 import { api, errorText } from "../lib/api";
 import { KIND_META, PHASE_LABEL, SEVERITY_META, STATUS_META, STATUS_ORDER, formatRelative, fromLocalInput, publishLabel, toLocalInput } from "../lib/format";
-import type { AppInput, AppStatus, CheckResult, CoverInput, Incident, IncidentInput, Phase, Post, PostInput, PostKind, PublishState, PulseApp, Release, ReleaseInput, Severity } from "../lib/types";
+import type { AppInput, AppStatus, CheckResult, ImageInput, Incident, IncidentInput, Phase, Post, PostInput, PostKind, PublishState, PulseApp, Release, ReleaseInput, Severity } from "../lib/types";
 import { usePulse } from "../state/pulse";
 
 type Tab = "posts" | "releases" | "apps" | "incidents";
@@ -90,7 +90,7 @@ function PostEditor({ initial, onClose }: { initial: Post | "new"; onClose: () =
   const [form, setForm] = useState<PostInput>(() => (initial === "new" ? blankPost() : { id: initial.id, title: initial.title, summary: initial.summary, body: initial.body, kind: initial.kind, apps: initial.apps, pinned: initial.pinned, state: initial.state, publish_at: initial.publish_at }));
   const [view, setView] = useState<"write" | "preview">("write");
   const [preview, setPreview] = useState("");
-  const [cover, setCover] = useState<CoverInput | null>(null);
+  const [cover, setCover] = useState<ImageInput | null>(null);
   const [removeCover, setRemoveCover] = useState(false);
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -343,13 +343,33 @@ function ReleasesPanel() {
 }
 
 function AppEditor({ initial, onClose }: { initial: PulseApp | "new"; onClose: () => void }) {
-  const { run, snapshot } = usePulse();
+  const { run, snapshot, toast } = usePulse();
   const [form, setForm] = useState<AppInput>(() =>
     initial === "new"
       ? { name: "", tagline: "", accent: "#0a84ff", store_id: "", status: "unknown", status_message: "", sort: (snapshot.apps.at(-1)?.sort ?? 0) + 10, visible: true, check_kind: "none", check_target: "" }
       : { id: initial.id, name: initial.name, tagline: initial.tagline, accent: initial.accent, store_id: initial.store_id, status: initial.status, status_message: initial.status_message, sort: initial.sort, visible: initial.visible, check_kind: initial.check_kind || "none", check_target: initial.check_target },
   );
   const [busy, setBusy] = useState(false);
+  const [icon, setIcon] = useState<ImageInput | null>(null);
+  const [removeIcon, setRemoveIcon] = useState(false);
+  const iconInput = useRef<HTMLInputElement>(null);
+  const current = initial === "new" ? undefined : initial;
+  const hasOwnIcon = !!current?.icon && !removeIcon;
+  // What the app will look like once saved.
+  const preview = {
+    ...current,
+    name: form.name,
+    accent: form.accent,
+    icon_url: icon ? `data:${icon.mime};base64,${icon.data}` : removeIcon ? "" : (current?.icon_url ?? ""),
+  } as PulseApp;
+  const pickIcon = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) return toast("L'icône dépasse 2 Mo.", "error");
+    setIcon({ name: file.name, data: await readBase64(file), mime: file.type });
+    setRemoveIcon(false);
+  };
   const [test, setTest] = useState<{ testing: boolean; result?: CheckResult; error?: string }>({ testing: false });
   const set = <K extends keyof AppInput>(key: K, value: AppInput[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -366,7 +386,7 @@ function AppEditor({ initial, onClose }: { initial: PulseApp | "new"; onClose: (
   };
   const save = async () => {
     setBusy(true);
-    const ok = await run(() => api.saveApp(form), "Application mise à jour");
+    const ok = await run(() => api.saveApp({ ...form, remove_icon: removeIcon }, icon), "Application mise à jour");
     setBusy(false);
     if (ok) onClose();
   };
@@ -400,6 +420,31 @@ function AppEditor({ initial, onClose }: { initial: PulseApp | "new"; onClose: (
       }
     >
       <div className="space-y-4 px-6 pb-6">
+        <div className="flex items-center gap-4">
+          <AppIcon app={preview} size={64} />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <input ref={iconInput} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(e) => void pickIcon(e)} />
+              <Button variant="secondary" onClick={() => iconInput.current?.click()}>
+                <ImagePlus size={14} /> {icon || hasOwnIcon ? "Changer l'icône" : "Choisir une icône"}
+              </Button>
+              {(icon || hasOwnIcon) && (
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setIcon(null);
+                    setRemoveIcon(!!current?.icon);
+                  }}
+                >
+                  Retirer
+                </Button>
+              )}
+            </div>
+            <p className="mt-1.5 text-[12px] text-muted">
+              {removeIcon && !icon ? "Après l'enregistrement, l'icône du Store ou l'initiale reviendra." : "Image carrée en PNG, JPEG ou WebP, 2 Mo maximum."}
+            </p>
+          </div>
+        </div>
         <div className="grid grid-cols-[1fr_88px] gap-4">
           <Field label="Nom">
             <input className="field" value={form.name} maxLength={80} onChange={(e) => set("name", e.target.value)} />

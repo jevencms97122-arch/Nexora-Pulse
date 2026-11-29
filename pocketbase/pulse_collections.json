@@ -312,6 +312,24 @@
         "presentable": false
       },
       {
+        "id": "file_app_icon",
+        "name": "icon",
+        "type": "file",
+        "required": false,
+        "system": false,
+        "hidden": false,
+        "presentable": false,
+        "maxSelect": 1,
+        "maxSize": 2097152,
+        "mimeTypes": [
+          "image/png",
+          "image/jpeg",
+          "image/webp"
+        ],
+        "thumbs": [],
+        "protected": false
+      },
+      {
         "id": "select_app_check_kind",
         "name": "check_kind",
         "type": "select",

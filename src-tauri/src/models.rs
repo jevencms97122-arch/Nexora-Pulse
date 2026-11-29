@@ -35,7 +35,9 @@ pub struct App {
     pub check_ok: bool,
     pub check_latency: i64,
     pub checked_at: String,
-    // Filled from the Nexora Store catalog.
+    /// Icon uploaded in the Studio (file name). It wins over the Store icon.
+    pub icon: String,
+    // Filled from the Nexora Store catalog; `icon_url` also points to the uploaded icon.
     pub version: String,
     pub icon_url: String,
 }

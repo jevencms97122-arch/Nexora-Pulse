@@ -23,6 +23,8 @@ export interface PulseApp {
   check_latency: number;
   checked_at: string;
   version: string;
+  /** File name of the icon uploaded in the Studio, empty when there is none. */
+  icon: string;
   icon_url: string;
 }
 
@@ -145,9 +147,11 @@ export interface PostInput {
   remove_cover?: boolean;
 }
 
-export interface CoverInput {
+export interface ImageInput {
   name: string;
   data: string;
+  /** Used by the interface to preview the picked file. */
+  mime?: string;
 }
 
 export interface ReleaseInput {
@@ -173,6 +177,7 @@ export interface AppInput {
   visible: boolean;
   check_kind: CheckKind;
   check_target: string;
+  remove_icon?: boolean;
 }
 
 /** Live response time of one app, measured when the status page opens. */
